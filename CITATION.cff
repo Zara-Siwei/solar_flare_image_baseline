@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "Please cite the companion paper and the Zenodo record when using this software."
+title: "Solar flare forecasting from eight-bit magnetograms"
+version: "1.0"
+authors:
+  - family-names: Liu
+    given-names: S. W.
+keywords:
+  - solar activity
+  - active regions
+  - magnetograms
+  - solar flare forecasting
+  - space weather

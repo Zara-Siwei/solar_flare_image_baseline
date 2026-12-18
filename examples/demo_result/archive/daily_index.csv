@@ -1,0 +1,5 @@
+﻿date,sensor,path,matched_noaa,matched_causal,quality,extreme_fraction,stripe_fraction,mdi_white_chord,flat_tiles,tile_texture,noaa_record,issue_record
+20240222,HMI,data/magnetograms/HMI/20240222_mag_HMI.jpg,2,2,ok,0.0011,0.0591,0.0,0,54.0,retrospective/2024/20240222/record.json,issue_time/2024/20240222/record.json
+20240223,HMI,data/magnetograms/HMI/20240223_mag_HMI.jpg,2,2,ok,0.0013,0.0991,0.0,0,50.0,retrospective/2024/20240223/record.json,issue_time/2024/20240223/record.json
+20240224,HMI,data/magnetograms/HMI/20240224_mag_HMI.jpg,6,6,ok,0.0017,0.1148,0.0,0,49.0,retrospective/2024/20240224/record.json,issue_time/2024/20240224/record.json
+20240225,HMI,data/magnetograms/HMI/20240225_mag_HMI.jpg,5,5,ok,0.002,0.1166,0.0,0,50.0,retrospective/2024/20240225/record.json,issue_time/2024/20240225/record.json

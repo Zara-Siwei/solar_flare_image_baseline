@@ -1,0 +1,7 @@
+﻿date,sensor,path,quality,extreme_fraction,stripe_fraction,mdi_white_chord,flat_tiles,tile_texture
+20240221,HMI,data/magnetograms/HMI/20240221_mag_HMI.jpg,ok,0.0008,0.0525,0.0,0,56.0
+20240222,HMI,data/magnetograms/HMI/20240222_mag_HMI.jpg,ok,0.0011,0.0591,0.0,0,54.0
+20240223,HMI,data/magnetograms/HMI/20240223_mag_HMI.jpg,ok,0.0013,0.0991,0.0,0,50.0
+20240224,HMI,data/magnetograms/HMI/20240224_mag_HMI.jpg,ok,0.0017,0.1148,0.0,0,49.0
+20240225,HMI,data/magnetograms/HMI/20240225_mag_HMI.jpg,ok,0.002,0.1166,0.0,0,50.0
+20240226,HMI,data/magnetograms/HMI/20240226_mag_HMI.jpg,ok,0.0021,0.1545,0.0,0,53.5
