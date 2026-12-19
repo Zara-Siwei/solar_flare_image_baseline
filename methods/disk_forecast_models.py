@@ -10,7 +10,7 @@ from pathlib import Path
 import math
 import numpy as np
 import pandas as pd
-from disk_forecast_config import CONTACT_CSV, SAMPLE_CSV, HORIZONS, ISSUE_HOUR_UTC, MAX_CONTACT_HISTORY_GAP_DAYS, MIN_MODEL_MU, PAST_WINDOWS_DAYS, PEAK_DELAY_MINUTES, GRADE_HIGH_TRAIN_QUANTILE, TARGET_FPR
+from disk_forecast_config import CONTACT_CSV, SAMPLE_CSV, HORIZONS, ISSUE_HOUR_UTC, MAX_CONTACT_HISTORY_GAP_DAYS, MIN_MODEL_MU, PAST_WINDOWS_DAYS, PEAK_DELAY_MINUTES, GRADE_CUTOFFS, TARGET_FPR
 from disk_magnetic_features import CONTACT_FIELDS
 from research_config import FLARE_CSV, TEST_YEAR
 from survey_forecast import TEMPORAL
@@ -89,20 +89,23 @@ def add_structure(frame):
     allowed = elapsed.between(1, MAX_CONTACT_HISTORY_GAP_DAYS)
     frame[CONTACT_EVOLUTION[0]] = (series["log_near_interface_flux"].diff() / elapsed).where(allowed)
     frame[CONTACT_EVOLUTION[1]] = (series["opposite_mixing"].diff() / elapsed).where(allowed)
-    # 分级由强异号邻域内的通量比例、混合度与极间接近度共同决定。
+    # 保留原有连续形态指标作为预报参数。
     frame["structure_index"] = (
         np.sqrt(frame["interface_flux_share"] * frame["opposite_contact_fraction"])
         * np.sqrt(frame["opposite_mixing"] * frame["strong_polarity_balance"])
     )
-    valid = frame["before_test"] & frame["srs_mu"].ge(MIN_MODEL_MU)
-    high = float(frame.loc[valid & frame["structure_index"].gt(0), "structure_index"].quantile(GRADE_HIGH_TRAIN_QUANTILE))
-    frame["structure_grade"] = np.select(
-        [frame["structure_index"].eq(0), frame["structure_index"].ge(high)], [0, 2], default=1
-    )
-    return high
+    # 混合界面强度连续分值，同时反映参与磁场的规模和异号极性混合程度。
+    frame["mixed_interface"] = np.expm1(frame["log_near_interface_flux"]) * frame["opposite_mixing"]
+    frame["log_mixed_interface"] = np.log1p(frame["mixed_interface"])
 
 
-def prepare_frame(sample_csv=SAMPLE_CSV, contact_csv=CONTACT_CSV):
+def assign_grades(frame, cutoffs):
+    low, high = cutoffs
+    score = frame["mixed_interface"]
+    frame["structure_grade"] = np.select([score.lt(low), score.lt(high)], [0, 1], default=2)
+
+
+def prepare_frame(sample_csv=SAMPLE_CSV, contact_csv=CONTACT_CSV, grade_cutoffs=GRADE_CUTOFFS):
     day = pd.read_csv(sample_csv, dtype={"date": str, "noaa": str}, float_precision="round_trip")
     extra = pd.read_csv(contact_csv)
     frame = day.merge(extra, on="patch_id", how="left", validate="one_to_one").sort_values(["date", "noaa"]).reset_index(drop=True)
@@ -118,14 +121,15 @@ def prepare_frame(sample_csv=SAMPLE_CSV, contact_csv=CONTACT_CSV):
     c_catalog, _ = load_flare_events(Path(FLARE_CSV), "C")
     add_labels(frame, m_catalog, covered)
     local, sun = add_flare_history(frame, c_catalog)
-    grade_cut = add_structure(frame)
+    add_structure(frame)
+    assign_grades(frame, grade_cutoffs)
     structure = [*CONTACT_FIELDS, *CONTACT_EVOLUTION, "structure_index"]
     specs = {"image": IMAGE_FIELDS,
              "image_structure": [*IMAGE_FIELDS, *structure],
              "history": local,
              "image_history": [*IMAGE_FIELDS, *local],
              "structure_history": [*IMAGE_FIELDS, *local, *sun, *structure]}
-    return frame, specs, grade_cut
+    return frame, specs, grade_cutoffs
 
 
 def split_fit(frame, hours, end_year, target):

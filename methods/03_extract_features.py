@@ -9,19 +9,17 @@ from pathlib import Path
 
 ARCHIVE = Path("output/archive")
 OUTPUT = Path("output/features")
-# 论文中用 2011 年之前非零结构评分的 2/3 分位数确定分档阈值。
-GRADE_CUTOFF = 0.10463169734441341
+from disk_forecast_config import GRADE_CUTOFFS, GRADE_QUANTILES, GRADE_SCORE_SCALE
 # ================================================
 
 import argparse
 import json
-import numpy as np
 import pandas as pd
 
 from patch_library import read_csv
 from survey_forecast import graph_features, read_samples
 from disk_magnetic_features import day_features
-from disk_forecast_models import prepare_frame
+from disk_forecast_models import assign_grades, prepare_frame
 from cea_features import review_features, samples_for
 from survey_connected import ephemerides
 from ast import literal_eval
@@ -29,7 +27,7 @@ from ast import literal_eval
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--archive", type=Path, default=ARCHIVE)
 parser.add_argument("--output", type=Path, default=OUTPUT)
-parser.add_argument("--fit-grade-cutoff", action="store_true", help="Fit the grade cutoff using pre-2011 region-days.")
+parser.add_argument("--fit-grade-cutoff", action="store_true", help="Fit both grade boundaries from the usable image-score distribution.")
 args = parser.parse_args()
 root, output = args.archive, args.output
 issue = root / "issue_time"
@@ -55,27 +53,31 @@ pd.DataFrame(contacts).to_csv(contact_path, index=False)
 frame, fields, _ = prepare_frame(base_path, contact_path)
 frame["bbox"] = frame["bbox"].map(literal_eval)
 review_features(frame)
-cutoff = GRADE_CUTOFF
+cutoffs = GRADE_CUTOFFS
 if args.fit_grade_cutoff:
-    eligible = frame["year"].lt(2011) & frame["usable_view"] & frame["structure_index"].gt(0)
-    if not eligible.any():
-        raise ValueError("Pre-2011 observations are required to fit the grade cutoff.")
-    cutoff = float(frame.loc[eligible, "structure_index"].quantile(2 / 3))
-frame["grade"] = np.select([frame["structure_index"].eq(0), frame["structure_index"].ge(cutoff)], [0, 2], default=1)
-frame["structure_grade"] = frame["grade"]
+    pool = frame.loc[frame["usable_view"], "mixed_interface"]
+    if pool.empty:
+        raise ValueError("No usable region-days for fitting grade boundaries.")
+    cutoffs = tuple(float(value) for value in pool.quantile(GRADE_QUANTILES))
+    if cutoffs[0] >= cutoffs[1]:
+        raise ValueError("The two grade boundaries must be distinct.")
+assign_grades(frame, cutoffs)
+frame["grade"] = frame["structure_grade"]
 
 # CEA 图像输入以发报日磁中心为参考，只取此前两日和当天。
 geometry = ephemerides(sorted(set(frame["date"])))
 pixels = output / "g2_images.npy"
 meta = samples_for(frame, geometry, pixels, issue)
 archive = frame.merge(meta, on="patch_id", how="left", validate="one_to_one")
-feature_names = [*fields["structure_history"], "concentration"]
+feature_names = [*fields["structure_history"], "concentration", "log_mixed_interface"]
 columns = list(dict.fromkeys(["patch_id", "date", "noaa", "sensor", "year", "y24", "usable_view",
-                              "srs_mu", "grade", "structure_index", "interface_review", "nearby_strong_poles",
-                              "concentration", "tensor_index", "field_mm", "history_frames", "input_dates",
+                              "srs_mu", "grade", "mixed_interface", "structure_index", "interface_review", "nearby_strong_poles",
+                              "concentration", "tensor_index", "field_mm", "history_frames", "input_dates", "current_available",
                               *feature_names]))
 archive[columns].to_csv(output / "region_features.csv", index=False)
-spec = {"grade_threshold": cutoff, "features": feature_names, "tensor_rows": len(meta),
+spec = {"grade_cutoffs": list(cutoffs), "grade_quantiles": list(GRADE_QUANTILES),
+        "grade_boundaries_R": [value / GRADE_SCORE_SCALE for value in cutoffs],
+        "features": feature_names, "tensor_rows": len(meta),
         "tensor_channels": ["gray", "member", "valid"], "days_before_issue": [2, 1, 0],
         "source": manifest}
 (output / "feature_spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")

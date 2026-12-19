@@ -1,6 +1,6 @@
 # Forecast feature dictionary
 
-The 46 scalar inputs are listed in `feature_spec.json` after running `03_extract_features.py`. The table below follows the order of the paper's input groups. Distances, fluxes and areas measured from the JPEGs are image-derived estimates, with the viewing-angle conventions implemented in the accompanying source.
+The 47 scalar inputs are listed in `feature_spec.json` after running `03_extract_features.py`. The table below follows the order of the paper's input groups. Distances, fluxes and areas measured from the JPEGs are image-derived estimates, with the viewing-angle conventions implemented in the accompanying source.
 
 ## Current magnetic configuration (14)
 
@@ -55,7 +55,7 @@ All counts use ln(1 + count). Event peak times must precede the issue time by th
 | disk_M_3d | Whole-disk M+ count during the last three days. |
 | disk_M_7d | Whole-disk M+ count during the last seven days. |
 
-## Strong-field interface and complexity (12)
+## Strong-field interface and complexity (13)
 
 The strong-field threshold is 150 G in display-equivalent intensity. The interface is formed where distances to strong fields of both signs are at most 4.5 Mm. The contact radius is 15 Mm and the mixing scale is 8 Mm.
 
@@ -73,5 +73,6 @@ The strong-field threshold is 150 G in display-equivalent intensity. The interfa
 | daily_pole_mixing_change | Daily change of the mixing index. |
 | structure_index | Square root of the product of interface flux share, opposite contact fraction, mixing and strong-polarity balance. |
 | concentration | Positive increment in interface flux share across linked adjacent observations, or zero when the linkage criteria fail. |
+| log_mixed_interface | ln(1 + J × opposite_mixing), where J = exp(log_near_interface_flux) − 1. The grading score R = J × opposite_mixing / 10,000. |
 
 The implementation is primarily in `temporal_membership.py`, `survey_forecast.py`, `disk_magnetic_features.py`, `disk_forecast_models.py` and `cea_features.py`. The image Transformer uses separate CEA tensors alongside these scalar predictors.

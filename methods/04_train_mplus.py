@@ -11,17 +11,18 @@ import os
 FEATURES = Path("output/features")
 OUTPUT = Path("output/forecast_mplus")
 DEVELOPMENT_PERIODS = ((2011, 2015), (2016, 2021))
-VERSION = "escalated-multimodal-0.3"
-REPEAT_EVENT_COUNT = 2
-CORES_PER_POLARITY = 2
-MIN_GROWTH_LINK = 0.50
-MIN_GROWTH_MU = 0.50
-GROWTH_QUANTILE = 0.90
+VERSION = "mixed-interface-forecast-1.0"
 HORIZON_HOURS = 24
 ISSUE_HOUR_UTC = 1
 FIRST_REPLAY_YEAR = 2022
 NOMINAL_FPR = 0.10
 IMAGE_WEIGHTS = (0.0, 0.25, 0.50, 0.75, 1.0)
+FUSION_WEIGHTS = (0.25, 0.50, 0.75)
+BOOST_ITERATIONS = 140
+BOOST_RATE = 0.055
+BOOST_LEAVES = 13
+BOOST_MIN_LEAF = 28
+BOOST_L2 = 2.0
 LOGISTIC_C = 0.25
 CALIBRATION_C = 10.0
 POS_WEIGHT = 2.0
@@ -47,7 +48,7 @@ from scipy.special import logit
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score, brier_score_loss
+from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score, roc_curve
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from torch.nn import functional as F
@@ -55,33 +56,12 @@ from torch.nn import functional as F
 from magnetic_attention import MagneticAttention
 from forecast_verification import binary_scores
 
-def observation_growth(table):
-    return (table["linked_flux_fraction"].ge(MIN_GROWTH_LINK) &
-            table["magnetic_center_mu"].ge(MIN_GROWTH_MU) & table["daily_log_core_area_change"].notna())
-
-
-def route(table, growth_cut):
-    data = table.copy()
-    # 近日重复活动、当日多极或强核快速增长，各自只负责触发复核。
-    data["repeat_activity"] = data["prior_C_1d"].ge(np.log1p(REPEAT_EVENT_COUNT) - 1e-8) | data["prior_M_3d"].gt(0)
-    data["magnetic_evidence"] = (
-        data["nearby_strong_poles"] |
-        (data["n_pos"].ge(CORES_PER_POLARITY) & data["n_neg"].ge(CORES_PER_POLARITY))
-    )
-    data["core_growth"] = observation_growth(data) & data["daily_log_core_area_change"].ge(growth_cut)
-    data["escalated"] = data["grade"].eq(0) & (data["repeat_activity"] | data["magnetic_evidence"] | data["core_growth"])
-    data["channel"] = data["grade"].where(~data["escalated"], 1)
-    return data
-
-
 def train_split(table, block_start, block_end):
     target = table.loc[table["year"].between(block_start, block_end)]
     before = table["day"] + pd.Timedelta(hours=HORIZON_HOURS + ISSUE_HOUR_UTC) <= pd.Timestamp(f"{block_start}-01-01")
     eligible = table["usable_view"] & table["y24"].notna()
     training = table.loc[eligible & before & ~table["noaa"].isin(target["noaa"])]
-    growth_cut = float(training.loc[training["grade"].eq(0) & observation_growth(training),
-                                    "daily_log_core_area_change"].quantile(GROWTH_QUANTILE))
-    return route(training, growth_cut), route(target.loc[eligible], growth_cut), growth_cut
+    return training.copy(), target.loc[eligible].copy()
 
 
 def context_groups(fields):
@@ -147,27 +127,38 @@ def hold_fold_images(train, target, fields, pixel_archive):
 
 
 def fold_scores(train, target, fields, pixels):
-    result = target[["patch_id", "date", "day", "sensor", "year", "noaa", "y24", "grade", "channel", "escalated",
-                     "repeat_activity", "magnetic_evidence", "core_growth", "tensor_index"]].copy()
-    fit1, ask1 = train.loc[train["channel"].eq(1)], target.loc[target["channel"].eq(1)]
-    fit2, ask2 = train.loc[train["grade"].eq(2) & train["tensor_index"].notna()], target.loc[target["grade"].eq(2) & target["tensor_index"].notna()]
-    baseline = normalizer()
-    shallow = make_pipeline(baseline, LogisticRegression(C=LOGISTIC_C, max_iter=500))
+    result = target[["patch_id", "date", "day", "sensor", "year", "noaa", "y24", "grade",
+                     "mixed_interface", "tensor_index"]].copy()
+    result["channel"] = result["grade"]
+    fit1, ask1 = train.loc[train["grade"].eq(1)], target.loc[target["grade"].eq(1)]
+    g2_fit, g2_query = train.loc[train["grade"].eq(2)], target.loc[target["grade"].eq(2)]
+    fit2 = g2_fit.loc[g2_fit["tensor_index"].notna() & g2_fit["current_available"].eq(True)]
+    ask2 = g2_query.loc[g2_query["tensor_index"].notna() & g2_query["current_available"].eq(True)]
+
+    # G0 采用平滑历史发生率；G1 使用正则化逻辑回归。
+    quiet = train.loc[train["grade"].eq(0), "y24"]
+    g0_probability = float((quiet.sum() + 0.5) / (len(quiet) + 1))
+    result.loc[result["grade"].eq(0), "low_probability"] = g0_probability
+    shallow = make_pipeline(normalizer(), LogisticRegression(C=LOGISTIC_C, max_iter=500))
     shallow.fit(fit1[fields], fit1["y24"])
-    result.loc[ask1.index, "shallow"] = shallow.predict_proba(ask1[fields])[:, 1]
-    quiet = train.loc[train["channel"].eq(0), "y24"]
-    result.loc[result["channel"].eq(0), "low_probability"] = (quiet.sum() + 0.5) / (len(quiet) + 1)
-    print(f"  G0 升入 G1 {int(target['escalated'].sum())} 区日，G2 像素训练 {len(fit2):,} 区日", flush=True)
-    # G2 表格专家在同一形态分档内拟合，参数与论文一致。
-    g2_fit = train.loc[train["grade"].eq(2)]
-    g2_query = target.loc[target["grade"].eq(2)]
-    tabular = HistGradientBoostingClassifier(max_iter=140, learning_rate=0.055,
-                max_leaf_nodes=13, min_samples_leaf=28, l2_regularization=2, random_state=54)
+    result["shallow"] = np.nan
+    if not ask1.empty:
+        result.loc[ask1.index, "shallow"] = shallow.predict_proba(ask1[fields])[:, 1]
+
+    # G2 的表格专家保留提升树概率，图像专家在历史前推结果上校准。
+    print(f"  G2 图像训练 {len(fit2):,} 区日，评估 {len(ask2):,} 区日", flush=True)
+    tabular = HistGradientBoostingClassifier(
+        max_iter=BOOST_ITERATIONS, learning_rate=BOOST_RATE, max_leaf_nodes=BOOST_LEAVES,
+        min_samples_leaf=BOOST_MIN_LEAF, l2_regularization=BOOST_L2,
+        early_stopping=False, random_state=SEED)
     tabular.fit(g2_fit[fields], g2_fit["y24"])
-    result.loc[g2_query.index, "tabular_raw"] = tabular.predict_proba(g2_query[fields])[:, 1]
+    result["g2_tabular"] = np.nan
+    if not g2_query.empty:
+        result.loc[g2_query.index, "g2_tabular"] = tabular.predict_proba(g2_query[fields])[:, 1]
     attention, model, preprocessing = hold_fold_images(fit2, ask2, fields, pixels)
+    result["attention_raw"] = np.nan
     result.loc[ask2.index, "attention_raw"] = attention
-    return result, shallow, tabular, model, preprocessing
+    return result, g0_probability, shallow, tabular, model, preprocessing
 
 
 def probabilities(dev, replay, raw, channel):
@@ -190,10 +181,20 @@ def risk(frame, image_weight):
                      [frame["low_probability"], frame["shallow_p"]], default=g2)
 
 
-def score_row(name, y, probabilities, alarms, cutoff):
-    return {"model": name, "cutoff": cutoff, "positive": int(y.sum()), "samples": len(y),
-            "ap": average_precision_score(y, probabilities), "brier": brier_score_loss(y, probabilities),
-            **binary_scores(y, alarms, 1)}
+def work_points(labels, probabilities):
+    negative = np.sort(probabilities[np.asarray(labels) == 0])[::-1]
+    nominal = float(np.nextafter(negative[int(NOMINAL_FPR * len(negative))], np.inf))
+    fpr, tpr, cuts = roc_curve(labels, probabilities)
+    maximum = float(cuts[np.argmax(tpr - fpr)])
+    return {"historical_10pct_FPR": nominal, "historical_max_TSS": maximum}
+
+
+def score_row(name, work_point, y, probabilities, cutoff):
+    return {"model": name, "work_point": work_point, "cutoff": cutoff,
+            "positive": int(y.sum()), "samples": len(y),
+            "ap": average_precision_score(y, probabilities), "auc": roc_auc_score(y, probabilities),
+            "brier": brier_score_loss(y, probabilities),
+            **binary_scores(y, probabilities >= cutoff, 1)}
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -210,7 +211,9 @@ torch.set_num_interop_threads(1)
 spec = json.loads((args.features / "feature_spec.json").read_text(encoding="utf-8"))
 if spec["source"]["uses_future_frames"]:
     raise ValueError("Forecast training requires the issue-time archive.")
-fields = list(dict.fromkeys([*spec["features"], "concentration"]))
+if "grade_cutoffs" not in spec or "log_mixed_interface" not in spec["features"]:
+    raise ValueError("Run methods/03_extract_features.py to prepare the mixed-interface grades.")
+fields = spec["features"]
 table = pd.read_csv(args.features / "region_features.csv", dtype={"noaa": str, "date": str})
 table["day"] = pd.to_datetime(table["date"], format="%Y%m%d")
 pixels = np.load(args.features / "g2_images.npy", mmap_mode="r")
@@ -221,46 +224,53 @@ if not ((table["year"] < 2011).any() and (table["year"] >= FIRST_REPLAY_YEAR).an
 blocks, settings = [], []
 periods = (*DEVELOPMENT_PERIODS, (FIRST_REPLAY_YEAR, int(table["year"].max())))
 for first, last in periods:
-    train, target, growth_cut = train_split(table, first, last)
+    train, target = train_split(table, first, last)
     if len(train) == 0 or len(target) == 0 or train["y24"].nunique() < 2:
         raise ValueError(f"Insufficient training observations for {first}-{last}")
     print(f"Forward block {first}-{last}: train {len(train)}, test {len(target)}", flush=True)
-    predicted, g1, g2, attention, preprocessing = fold_scores(train, target, fields, pixels)
+    predicted, g0, g1, g2, attention, preprocessing = fold_scores(train, target, fields, pixels)
     blocks.append(predicted)
-    settings.append({"period": [first, last], "core_log_growth_cut": growth_cut,
-                     "train": len(train), "eval": len(target)})
+    settings.append({"period": [first, last], "train": len(train), "eval": len(target),
+                     "grade_counts": train["grade"].value_counts().sort_index().to_dict()})
 
 development = pd.concat(blocks[:-1]).sort_index()
 replay = blocks[-1]
-# 用历史前推预测概率校准三个专家的输出，固定融合权重和工作点。
+# 使用前推期的概率校准 G1 和图像专家，选择融合权重及两个告警工作点。
 cal_g1 = probabilities(development, replay, "shallow", 1)
-cal_tab = probabilities(development, replay, "tabular_raw", 2)
 cal_att = probabilities(development, replay, "attention_raw", 2)
-for frame in (development, replay):
-    frame["g2_tabular"] = frame["tabular_raw_p"]
-ap_by_weight = {float(w): float(average_precision_score(development["y24"], risk(development, w)))
-                for w in IMAGE_WEIGHTS}
-selected = max(ap_by_weight, key=ap_by_weight.get)
-rows, thresholds = [], {}
+historical_scores = {}
+for weight in IMAGE_WEIGHTS:
+    historical = risk(development, weight)
+    cutoff = work_points(development["y24"], historical)["historical_10pct_FPR"]
+    row = score_row("fusion", "historical_10pct_FPR", development["y24"].to_numpy(dtype=int), historical, cutoff)
+    historical_scores[weight] = {"ap": row["ap"], "tss": row["tss"], "objective": row["ap"] + row["tss"]}
+selected = max(FUSION_WEIGHTS, key=lambda weight: (historical_scores[weight]["objective"], historical_scores[weight]["ap"]))
+rows, thresholds, nominal_thresholds = [], {}, {}
 for name, weight in (("tabular", 0.0), ("attention", 1.0), ("fusion", selected)):
     historical = risk(development, weight)
     current = risk(replay, weight)
-    negative = np.sort(historical[development["y24"].eq(0)])[::-1]
-    threshold = float(np.nextafter(negative[int(NOMINAL_FPR * len(negative))], np.inf))
-    thresholds[name] = threshold
+    points = work_points(development["y24"], historical)
+    thresholds[name] = points["historical_max_TSS"]
+    nominal_thresholds[name] = points["historical_10pct_FPR"]
     replay[name + "_p"] = current
-    replay[name + "_alarm"] = current >= threshold
-    rows.append(score_row(name, replay["y24"].to_numpy(dtype=int), current,
-                          current >= threshold, threshold))
+    replay[name + "_alarm"] = current >= thresholds[name]
+    replay[name + "_alarm_10pct_fpr"] = current >= nominal_thresholds[name]
+    development[name + "_p"] = historical
+    for work_point, cutoff in points.items():
+        rows.append(score_row(name, work_point, replay["y24"].to_numpy(dtype=int), current, cutoff))
 
 replay.to_csv(output / "predictions.csv", index=False)
+development.to_csv(output / "forward_predictions.csv", index=False)
 pd.DataFrame(rows).to_csv(output / "scores.csv", index=False)
 torch.save(attention, output / "image_expert.pt")
-joblib.dump({"g1": g1, "g2_tabular": g2, "g1_calibration": cal_g1,
-             "g2_tabular_calibration": cal_tab, "g2_preprocessing": preprocessing,
-             "g2_calibration": cal_att, "fields": fields}, output / "models.joblib")
-manifest = {"version": VERSION, "folds": settings, "attention_weight": selected,
-            "historical_ap_by_weight": ap_by_weight, "thresholds": thresholds,
-            "epochs": EPOCHS, "nominal_fpr": NOMINAL_FPR}
+joblib.dump({"g0_probability": g0, "g1": g1, "g2_tabular": g2, "g1_calibration": cal_g1,
+             "g2_preprocessing": preprocessing, "g2_calibration": cal_att,
+             "fields": fields, "grade_cutoffs": spec["grade_cutoffs"],
+             "attention_weight": selected, "thresholds": thresholds,
+             "nominal_thresholds": nominal_thresholds}, output / "models.joblib")
+manifest = {"version": VERSION, "folds": settings, "grade_cutoffs": spec["grade_cutoffs"],
+            "attention_weight": selected, "g0_probability": g0, "historical_scores_by_weight": historical_scores,
+            "thresholds": thresholds, "nominal_thresholds": nominal_thresholds,
+            "primary_work_point": "historical_max_TSS", "epochs": EPOCHS, "nominal_fpr": NOMINAL_FPR}
 (output / "settings.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-print(pd.DataFrame(rows)[["model", "tp", "tn", "fp", "fn", "tss", "ap"]].to_string(index=False))
+print(pd.DataFrame(rows)[["model", "work_point", "tp", "tn", "fp", "fn", "tss", "ap"]].to_string(index=False))

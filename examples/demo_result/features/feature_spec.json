@@ -1,5 +1,16 @@
 {
-  "grade_threshold": 0.10463169734441341,
+  "grade_cutoffs": [
+    6296.977116863476,
+    82555.77585584512
+  ],
+  "grade_quantiles": [
+    0.4,
+    0.89
+  ],
+  "grade_boundaries_R": [
+    0.6296977116863476,
+    8.255577585584511
+  ],
   "features": [
     "log_los_flux",
     "abs_net_flux",
@@ -46,9 +57,10 @@
     "daily_interface_flux_change",
     "daily_pole_mixing_change",
     "structure_index",
-    "concentration"
+    "concentration",
+    "log_mixed_interface"
   ],
-  "tensor_rows": 10,
+  "tensor_rows": 4,
   "tensor_channels": [
     "gray",
     "member",

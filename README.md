@@ -4,7 +4,7 @@ Liu S.W. · Release 1.0
 
 Companion software for *Day-ahead Solar Flare Forecasting from Eight-bit Magnetograms: A Three-Decade Active-Region Archive and a Morphology-Guided Baseline*.
 
-The workflow standardizes full-disk SOHO/MDI and SDO/HMI observations, segments magnetic concentrations, associates regions over time, and links them to the revised NOAA/SRS catalog. It derives 46 predictors from the image archive and flare histories, constructs registered three-day magnetic-image sequences, and trains the morphology-guided forecasting models.
+The workflow standardizes full-disk SOHO/MDI and SDO/HMI observations, segments magnetic concentrations, associates regions over time, and links them to the revised NOAA/SRS catalog. It derives 47 predictors from the image archive and flare histories, constructs registered three-day magnetic-image sequences, and trains the morphology-guided forecasting models.
 
 ## Contents
 
@@ -91,11 +91,11 @@ python methods/03_extract_features.py
 This stage reads the issue-time archive, computes local magnetic-pole geometry and day-to-day changes, measures the strong-field interface, and adds flare-history counts available at issuance (01:00 UTC). It writes `output/features/` with:
 
 - `base_samples.csv` and `interface_features.csv`: region-day measurements and strong-field interface descriptors.
-- `region_features.csv`: the 46 model inputs, morphology grade, date, NOAA number, label and image-sequence index.
+- `region_features.csv`: the 47 model inputs, morphology grade, date, NOAA number, label and image-sequence index.
 - `g2_images.npy`: uint8 array with dimensions `(N, 3, 3, 64, 64)`, indexed by `tensor_index`. The axes represent sample, observation day (−2, −1, 0), channel (gray, assigned membership, valid coverage), and CEA row/column.
-- `feature_spec.json`: feature order, grade boundary, tensor metadata and archive version.
+- `feature_spec.json`: feature order, grade boundaries, tensor metadata and archive version.
 
-See [Feature dictionary](feature_dictionary.md) for definitions and measurement units. The default grade threshold is the paper's pre-2011 estimate. Set `--fit-grade-cutoff` to derive it again from a full archive containing pre-2011 observations.
+See [Feature dictionary](feature_dictionary.md) for definitions and measurement units. The image grade uses R = J × m / 10,000, where J is the display-equivalent unsigned intensity-area near strong-field interfaces and m is the local polarity-mixing index. G0 has R < 0.6297, G1 has 0.6297 ≤ R < 8.2556, and G2 has R ≥ 8.2556. The default boundaries are the 40th and 89th percentiles of the study's usable image-score distribution. Set `--fit-grade-cutoff` to recompute them from the complete archive.
 
 Quick inspection:
 
@@ -107,7 +107,7 @@ table = pd.read_csv("output/features/region_features.csv")
 row = table.loc[table["patch_id"].eq("20240225_13590")].iloc[0]
 sequence = np.load("output/features/g2_images.npy", mmap_mode="r")
 gray = sequence[int(row["tensor_index"]), :, 0]
-print(row[["grade", "structure_index", "log_core_area", "prior_M_3d"]])
+print(row[["grade", "mixed_interface", "log_core_area", "prior_M_3d"]])
 print(gray.shape)
 ```
 
@@ -124,7 +124,7 @@ python methods/06_train_x_specialist.py
 python methods/07_assemble_product.py
 ```
 
-The first script trains the paper's main 24-hour M+ architecture. G0 uses a smoothed occurrence rate with additional G1 routing criteria, G1 uses regularized logistic regression, and G2 combines histogram gradient boosting with the three-frame magnetic-image Transformer. The Transformer uses separate queries for morphology, temporal evolution and flare history. Historical forward blocks determine the probability calibration, fusion weight and alarm threshold. The timestamp and NOAA identifier exclusions are applied before fitting.
+The first script trains the paper's main 24-hour M+ architecture. G0 uses a smoothed historical occurrence rate, G1 uses regularized logistic regression, and G2 combines histogram gradient boosting with the three-frame magnetic-image Transformer. The Transformer uses separate queries for morphology, temporal evolution and flare history. Historical forward blocks determine the probability calibration, fusion weight and two alert thresholds (maximum TSS and nominal 10% FPR). The published fusion uses weights 0.25 and 0.75 for the tabular and image estimates. The timestamp and NOAA identifier exclusions are applied before fitting. The selected 24-hour M+ forecast reaches TSS 0.626 and AP 0.488 on the study replay.
 
 The remaining scripts train the 24/48-hour C5+/M1+/X1+ probability product, select the X-class specialist and combine these probabilities with the east-limb return estimates. Outputs include predicted probabilities, binary verification scores, trained estimators, and model settings. These are independent training stages; the short demonstration sequence is intended for inspecting the image pipeline, CEA geometry and predictors. Training needs observations spanning the development and replay periods with sufficient flare events.
 
@@ -138,6 +138,6 @@ When using the software or derived products, please cite the associated paper an
 
 Verification date: 2026-12-18. Tested with Python 3.12.13, NumPy 2.5.1, pandas 3.0.5, SciPy 1.18.0, OpenCV 5.0.0, Astropy 8.0.1, SunPy 8.0.0, scikit-learn 1.9.0 and PyTorch 2.8.0.
 
-The worked example contains 15 matched NOAA region-days over four output dates, yielding 15 retrospective CEA windows, 46 predictors and 10 G2 image sequences. On 23–25 February, the reconstructed daily magnetic labels and NOAA patch arrays agree with the corresponding study archive. The first output day uses less prehistory than the complete study sequence.
+The worked example contains 15 matched NOAA region-days over four output dates, yielding 15 retrospective CEA windows, 47 predictors and four G2 image sequences. On 23–25 February, the reconstructed daily magnetic labels and NOAA patch arrays agree with the corresponding study archive. The first output day uses less prehistory than the complete study sequence.
 
 The FITS converters and image-to-feature pipeline have been executed with the supplied observations. The main and multi-threshold training programs, X specialist and return-warning assembly have also been exercised with small historical subsets for functional checks. Those historical subsets are excluded from this release.

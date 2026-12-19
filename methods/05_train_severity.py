@@ -220,10 +220,12 @@ parser.add_argument("--output", type=Path, default=OUTPUT)
 args = parser.parse_args()
 BASELINE, OUTPUT = args.features, args.output
 OUTPUT.mkdir(parents=True, exist_ok=True)
-manifest = json.loads((BASELINE / "feature_spec.json").read_text(encoding="utf-8"))["source"]
+feature_spec = json.loads((BASELINE / "feature_spec.json").read_text(encoding="utf-8"))
+manifest = feature_spec["source"]
 if manifest["uses_future_frames"]:
     raise ValueError("预报输入必须是因果档案")
-frame, spec, _ = prepare_frame(BASELINE / "base_samples.csv", BASELINE / "interface_features.csv")
+frame, spec, _ = prepare_frame(BASELINE / "base_samples.csv", BASELINE / "interface_features.csv",
+                               grade_cutoffs=feature_spec["grade_cutoffs"])
 if not ((frame["year"] < 2011).any() and (frame["year"] >= TEST_YEAR).any()):
     raise SystemExit("Severity training requires the full historical archive.")
 catalog, covered = load_flare_events(Path(FLARE_CSV), "C")

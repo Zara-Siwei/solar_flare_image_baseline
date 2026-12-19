@@ -265,11 +265,13 @@ parser.add_argument("--output", type=Path)
 args = parser.parse_args()
 BASE, PILOT = args.features, args.severity
 OUTPUT = args.output or PILOT / "x_specialist"
-manifest = json.loads((BASE / "feature_spec.json").read_text(encoding="utf-8"))["source"]
+feature_spec = json.loads((BASE / "feature_spec.json").read_text(encoding="utf-8"))
+manifest = feature_spec["source"]
 if manifest["uses_future_frames"]:
     raise ValueError("Forecast training requires the issue-time archive.")
 OUTPUT.mkdir(parents=True, exist_ok=True)
-frame, _, _ = prepare_frame(BASE / "base_samples.csv", BASE / "interface_features.csv")
+frame, _, _ = prepare_frame(BASE / "base_samples.csv", BASE / "interface_features.csv",
+                            grade_cutoffs=feature_spec["grade_cutoffs"])
 catalog, covered = load_flare_events(Path(FLARE_CSV), "C")
 flare_labels(frame, catalog, covered)
 histories(frame, catalog)

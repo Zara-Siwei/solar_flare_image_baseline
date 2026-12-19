@@ -4,8 +4,6 @@
 Liu S.W.
 """
 
-FIRST_VALIDATION_YEAR = 2011
-GRADE_FRACTION = 2 / 3
 IMAGE_SIDE = 64
 SEQUENCE_DAYS = (2, 1, 0)
 SOLAR_RADIUS_MM = 696.0
@@ -29,7 +27,7 @@ from research_config import RADIUS, SIZE
 from temporal_geometry import add_days, advance_reference_carrington
 
 def review_features(frame):
-    """登记 G0 需要复查的邻日物理证据，并保留已有 G1 集中度变化。"""
+    """登记邻日物理证据，计算界面通量集中度变化。"""
     group = frame.groupby(["noaa", "sensor"], sort=False)
     linked = (group["observation_utc"].diff().dt.days.eq(1) & frame["linked_flux_fraction"].ge(MIN_INTERFACE_LINK)
               & frame["magnetic_center_mu"].ge(MIN_REVIEW_MU)
@@ -104,8 +102,10 @@ def samples_for(frame, geometry, destination, archive):
         packed[i] = pixels
         records.append({"patch_id": issue.patch_id, "tensor_index": i, "field_mm": size,
                         "history_frames": sum(bool(day) for day in available_dates),
-                        "input_dates": "/".join(available_dates), "anchor_date": issue.date})
+                        "input_dates": "/".join(available_dates), "anchor_date": issue.date,
+                        "current_available": bool(packed[i, -1, 2].any())})
         if (i + 1) % 2000 == 0:
             print(f"磁图序列已生成 {i + 1:,} / {len(group):,}", flush=True)
     packed.flush()
-    return pd.DataFrame(records)
+    return pd.DataFrame(records, columns=["patch_id", "tensor_index", "field_mm", "history_frames",
+                                         "input_dates", "anchor_date", "current_available"])
