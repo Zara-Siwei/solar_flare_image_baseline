@@ -2,7 +2,7 @@
 
 ## FITS conversion
 
-`fits2jpg_preview/` contains the converted 1 May 2010 HMI and MDI JPEGs from the FITS samples in `../fits2jpg/data/`.
+`fits2jpg_preview/` contains the converted 1 May 2010 HMI and MDI JPEGs from the FITS samples in `../fits2jpg/data/`, including the optional [HMI-matched MDI image](fits2jpg_preview/20100501_mag_MDI_calib.jpg).
 
 ## Temporal archive
 

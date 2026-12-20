@@ -43,6 +43,14 @@ The scripts search `fits2jpg/data/` and write to `fits2jpg/output/`. Their input
 
 The standardized image is a north-up 1024 × 1024 grayscale JPEG with its disk center at the image center and a field width of 2.2 solar radii. Magnetic intensities are clipped to approximately −500 to +500 G before eight-bit conversion. `CRPIX1/2` specify the reference pixel, `CDELT1/2` the angular pixel scale, `CROTA2` the orientation and `RSUN_OBS` the apparent solar radius. The MDI converter also handles nonstandard rotation angles, missing radii, and invalid observations. The scripts contain the instrument-specific orientation logic used in preprocessing.
 
+For optional MDI-to-HMI amplitude harmonization, run:
+
+```sh
+python fits2jpg/mdi_to_jpg_calib.py
+```
+
+The supplied [calibration curves](fits2jpg/calib_curve.json) were fitted on 281 overlapping MDI/HMI observation dates (May 2010–April 2011) on a 512-pixel standard grid. Following geometric registration, the converter maps unsigned MDI amplitudes to HMI quantiles, interpolating between ten center-to-limb (μ) rings. It preserves polarity before applying the same intensity clipping and JPEG conversion. See the [calibrated example](examples/fits2jpg_preview/20100501_mag_MDI_calib.jpg). The published baseline uses the ordinary MDI conversion. Choose one MDI variant per date for archive construction.
+
 For your own sequence, place converted images in `data/magnetograms/HMI/` and `data/magnetograms/MDI/` using names such as `20240225_mag_HMI.jpg`. The date is read from the filename. The archive assumes observations close to the daily 00:00 UTC reference and uses Earth-view B0 and L0 from SunPy for the geometric transformations.
 
 ## 2. Build an active-region archive
