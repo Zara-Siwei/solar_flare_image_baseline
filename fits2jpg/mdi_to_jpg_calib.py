@@ -4,9 +4,10 @@
 Liu S.W.
 
 After geometric registration, apply a sign-preserving quantile mapping to
-the line-of-sight field amplitude. The mapping uses center-to-limb curves
-fitted from overlapping MDI and HMI observations. The calibrated field is
-then clipped and quantized using the same display range as HMI.
+the line-of-sight field amplitude. The global curve fitted from overlapping
+MDI and HMI observations is used by default to avoid limb amplification.
+The calibrated field is then clipped and quantized using the same display
+range as HMI.
 """
 
 # ==================== CONFIG ====================
@@ -24,6 +25,8 @@ RSUN_PAD = 1.1
 FLIP_TOL_DEG = 5.0
 MIN_FINITE = 0.05
 JPEG_QUALITY = 95
+USE_MU_RINGS = False
+PROD_MU_MIN = 0.45
 # ================================================
 
 import json
@@ -42,16 +45,18 @@ warnings.filterwarnings("ignore")
 DATE_PATTERN = re.compile(r"lev182\.(\d{8})", re.IGNORECASE)
 
 
-def load_curve(path=CALIB_JSON):
-    """Read the global quantile map and the maps for individual mu rings."""
+def load_curve(path=CALIB_JSON, use_rings=USE_MU_RINGS, prod_mu_min=PROD_MU_MIN):
+    """Read the global map, with optional reliable mu-ring maps."""
     data = json.loads(path.read_text(encoding="utf-8"))
     rings = []
-    for ring in data.get("mu_rings", []):
-        x = ring.get("knots_x") or ring.get("knot_x")
-        y = ring.get("knots_y") or ring.get("knot_y")
-        if x and y:
-            rings.append((float(ring["mu_mid"]), np.asarray(x, "float64"), np.asarray(y, "float64")))
-    rings.sort(key=lambda item: item[0])
+    if use_rings:
+        for ring in data.get("mu_rings", []):
+            x = ring.get("knots_x") or ring.get("knot_x")
+            y = ring.get("knots_y") or ring.get("knot_y")
+            mu_mid = float(ring["mu_mid"])
+            if x and y and mu_mid + 1e-9 >= prod_mu_min:
+                rings.append((mu_mid, np.asarray(x, "float64"), np.asarray(y, "float64")))
+        rings.sort(key=lambda item: item[0])
     return np.asarray(data["knots_x"], "float64"), np.asarray(data["knots_y"], "float64"), rings
 
 

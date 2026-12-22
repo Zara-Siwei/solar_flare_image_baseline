@@ -49,7 +49,7 @@ For optional MDI-to-HMI amplitude harmonization, run:
 python fits2jpg/mdi_to_jpg_calib.py
 ```
 
-The supplied [calibration curves](fits2jpg/calib_curve.json) were fitted on 281 overlapping MDI/HMI observation dates (May 2010–April 2011) on a 512-pixel standard grid. Following geometric registration, the converter maps unsigned MDI amplitudes to HMI quantiles, interpolating between ten center-to-limb (μ) rings. It preserves polarity before applying the same intensity clipping and JPEG conversion. See the [calibrated example](examples/fits2jpg_preview/20100501_mag_MDI_calib.jpg). The published baseline uses the ordinary MDI conversion. Choose one MDI variant per date for archive construction.
+The supplied [calibration curves](fits2jpg/calib_curve.json) were fitted on 281 overlapping MDI/HMI observation dates (May 2010–April 2011) on a 512-pixel standard grid. Following geometric registration, the converter maps unsigned MDI amplitudes to HMI quantiles, using the global quantile curve by default. It preserves polarity before applying the same intensity clipping and JPEG conversion. See the [calibrated example](examples/fits2jpg_preview/20100501_mag_MDI_calib.jpg). The published baseline uses the ordinary MDI conversion. Choose one MDI variant per date for archive construction.
 
 For your own sequence, place converted images in `data/magnetograms/HMI/` and `data/magnetograms/MDI/` using names such as `20240225_mag_HMI.jpg`. The date is read from the filename. The archive assumes observations close to the daily 00:00 UTC reference and uses Earth-view B0 and L0 from SunPy for the geometric transformations.
 

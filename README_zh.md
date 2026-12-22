@@ -20,7 +20,7 @@ python methods/preview_archive.py
 
 原始 FITS 双例用于校验 2010-05-01 的 MDI/HMI 标准化。活动区时序演示采用 2024-02-21 至 2024-02-26 的六张 HMI 日图，中间四天输出，两端作为时间上下文。结果写入 `output`；已生成的演示结果在 `examples/demo_result`。
 
-如需将 MDI 幅值对齐到 HMI，可额外运行 `python fits2jpg/mdi_to_jpg_calib.py`。脚本使用 2010–2011 年 281 个重叠日拟合的分位映射曲线，在标准日面几何配准后，按 μ 分环插值、保留磁场符号，再裁剪量化为 JPEG。定标示例见 [20100501_mag_MDI_calib.jpg](examples/fits2jpg_preview/20100501_mag_MDI_calib.jpg)。原论文基线使用普通 MDI 转换，建库时每日选用一种 MDI 图像即可。
+如需将 MDI 幅值对齐到 HMI，可额外运行 `python fits2jpg/mdi_to_jpg_calib.py`。脚本使用 2010–2011 年 281 个重叠日拟合的分位映射曲线，在标准日面几何配准后，默认使用全局分位数映射、保留磁场符号，再裁剪量化为 JPEG。定标示例见 [20100501_mag_MDI_calib.jpg](examples/fits2jpg_preview/20100501_mag_MDI_calib.jpg)。原论文基线使用普通 MDI 转换，建库时每日选用一种 MDI 图像即可。
 
 ## 扩展至自己的图像与完整训练
 
